@@ -67,7 +67,8 @@ def database():
 def settings(**overrides):
     return Settings(
         _env_file=None, nvidia_api_key="test-nvidia", openai_api_key="test-openai",
-        anthropic_api_key="test-anthropic", gemini_api_key="test-gemini", **overrides,
+        anthropic_api_key="test-anthropic", gemini_api_key="test-gemini",
+        openrouter_api_key="test-openrouter", **overrides,
     )
 
 
@@ -75,16 +76,24 @@ def settings(**overrides):
 def test_provider_contracts(provider):
     def respond(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
-        if provider in ("nvidia", "openai"):
-            expected_host = "integrate.api.nvidia.com" if provider == "nvidia" else "api.openai.com"
-            assert request.url.host == expected_host
-            assert request.url.path == "/v1/chat/completions"
+        chat_endpoints = {
+            "nvidia": ("integrate.api.nvidia.com", "/v1/chat/completions"),
+            "openai": ("api.openai.com", "/v1/chat/completions"),
+            "openrouter": ("openrouter.ai", "/api/v1/chat/completions"),
+        }
+        if provider in chat_endpoints:
+            assert (request.url.host, request.url.path) == chat_endpoints[provider]
             assert request.headers["authorization"] == f"Bearer test-{provider}"
             assert payload["response_format"]["json_schema"]["strict"]
             if provider == "nvidia":
                 assert payload["reasoning_effort"] == "low"
-            else:
+            elif provider == "openai":
                 assert payload["max_completion_tokens"] == 2048
+            else:
+                assert payload["model"] == "meta/muse-ember-1.1:free"
+                assert payload["provider"] == {"require_parameters": True}
+                assert payload["reasoning"] == {"effort": "minimal"}
+                assert payload["max_tokens"] == 2048
             return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(REPLY)}}]})
         if provider == "anthropic":
             assert request.url.host == "api.anthropic.com"

@@ -5,8 +5,8 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
-Provider = Literal["nvidia", "openai", "anthropic", "gemini"]
-PROVIDERS: tuple[Provider, ...] = ("nvidia", "openai", "anthropic", "gemini")
+Provider = Literal["nvidia", "openai", "anthropic", "gemini", "openrouter"]
+PROVIDERS: tuple[Provider, ...] = ("nvidia", "openai", "anthropic", "gemini", "openrouter")
 
 
 class Settings(BaseSettings):
@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-haiku-4-5"
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-3.1-flash-lite"
+    openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_model: str = "meta/muse-ember-1.1:free"
     voice_enabled: bool = True
     voice_model_dir: Path = ROOT / ".models"
     cookie_secure: bool = False

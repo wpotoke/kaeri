@@ -1,7 +1,7 @@
 export type Emotion = 'calm' | 'concern' | 'warm' | 'joy' | 'thoughtful'
 export type Channel = 'text' | 'voice'
 export type Topic = 'city' | 'study' | 'audio' | 'everyday'
-export type Provider = 'nvidia' | 'openai' | 'anthropic' | 'gemini'
+export type Provider = 'nvidia' | 'openai' | 'anthropic' | 'gemini' | 'openrouter'
 export type StyleAction =
   | 'initiative_more' | 'initiative_less' | 'shorter' | 'longer'
   | 'topic_more' | 'topic_less' | 'reset'

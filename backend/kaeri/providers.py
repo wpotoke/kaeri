@@ -5,7 +5,18 @@ import httpx
 from .config import PROVIDERS, Provider, Settings
 from .domain import ModelReply
 
-NAMES = {"nvidia": "NVIDIA NIM", "openai": "OpenAI", "anthropic": "Claude", "gemini": "Gemini"}
+NAMES = {
+    "nvidia": "NVIDIA NIM",
+    "openai": "OpenAI",
+    "anthropic": "Claude",
+    "gemini": "Gemini",
+    "openrouter": "OpenRouter",
+}
+CHAT_COMPLETIONS_URLS = {
+    "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+}
 
 PERSONA_PROMPT = """Ты пишешь реплику вымышленного персонажа по имени Кэри. Говори на естественном
 разговорном русском, от первого лица, как 21-летняя студентка журфака. У тебя есть
@@ -45,7 +56,7 @@ class ProviderError(Exception):
 
 
 def api_schema() -> dict:
-    # Four APIs accept these shared JSON Schema keywords. Pydantic additionally checks bounds.
+    # Keep the JSON Schema subset shared by the providers. Pydantic also checks bounds.
     accepted = {"type", "properties", "required", "additionalProperties", "enum", "items", "$ref", "$defs"}
 
     def compact(node: dict) -> dict:
@@ -83,7 +94,7 @@ class LanguageModels:
             raise ProviderError(f"Добавь ключ {name} в .env или выбери подключённую модель в настройках.")
         prompt = json.dumps(context, ensure_ascii=False)
         try:
-            if provider in ("nvidia", "openai"):
+            if provider in CHAT_COMPLETIONS_URLS:
                 raw = await self.chat_completions(provider, key, model, prompt)
             elif provider == "anthropic":
                 raw = await self.claude(key, model, prompt)
@@ -112,8 +123,6 @@ class LanguageModels:
             raise ProviderError(f"{name} вернул ответ в неожиданном формате. Попробуй ещё раз.") from exc
 
     async def chat_completions(self, provider: Provider, key: str, model: str, prompt: str) -> str:
-        nvidia = provider == "nvidia"
-        host = "https://integrate.api.nvidia.com" if nvidia else "https://api.openai.com"
         payload = {
             "model": model,
             "messages": [
@@ -121,14 +130,18 @@ class LanguageModels:
                 {"role": "user", "content": prompt},
             ],
             "response_format": JSON_FORMAT,
-            "max_tokens" if nvidia else "max_completion_tokens": 2048,
+            "max_completion_tokens" if provider == "openai" else "max_tokens": 2048,
         }
-        if nvidia and model == "z-ai/glm-5.3-flash":
+        if provider == "nvidia" and model == "z-ai/glm-5.3-flash":
             payload.update(reasoning_effort="low", chat_template_kwargs={"clear_thinking": True})
+        if provider == "openrouter":
+            payload["provider"] = {"require_parameters": True}
+            if model == "meta/muse-ember-1.1:free":
+                payload["reasoning"] = {"effort": "minimal"}
         headers = {"Authorization": f"Bearer {key}"}
-        url = f"{host}/v1/chat/completions"
+        url = CHAT_COMPLETIONS_URLS[provider]
         response = await self.client.post(url, headers=headers, json=payload)
-        if nvidia and response.status_code in (400, 422):
+        if provider == "nvidia" and response.status_code in (400, 422):
             # Some NIM deployments accept JSON instructions but reject the schema wrapper.
             payload.pop("response_format")
             payload.pop("chat_template_kwargs", None)
