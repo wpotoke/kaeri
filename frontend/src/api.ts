@@ -1,7 +1,7 @@
-export type Emotion = 'calm' | 'concern' | 'warm' | 'joy' | 'thoughtful'
+export type Emotion = 'calm' | 'concern' | 'warm' | 'joy' | 'thoughtful' | 'upset'
 export type Channel = 'text' | 'voice'
 export type Topic = 'city' | 'study' | 'audio' | 'everyday'
-export type Provider = 'nvidia' | 'openai' | 'anthropic' | 'gemini' | 'openrouter'
+export type Provider = 'nvidia' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'local'
 export type StyleAction =
   | 'initiative_more' | 'initiative_less' | 'shorter' | 'longer'
   | 'topic_more' | 'topic_less' | 'reset'
@@ -21,6 +21,7 @@ export interface Turn {
   channel: Channel
   status: 'pending' | 'failed' | 'complete'
   created_at: string
+  waiting_until?: string | null
   segments: Segment[]
   news: Article | null
   error: string | null
@@ -37,7 +38,6 @@ export interface Episode {
   key: string
   title: string
   body: string
-  message: string
 }
 export interface PreferenceChange {
   id: number
@@ -52,7 +52,7 @@ export interface MoodChange {
   at: string
   before: number
   after: number
-  origin: 'life' | 'conversation'
+  origin: 'life' | 'conversation' | 'time'
   reason: string
 }
 export interface Character {
@@ -62,6 +62,7 @@ export interface Character {
   study: string
   bio: string
   traits: string
+  details?: Record<string, string>
   habits: string[]
   friends: { name: string; about: string }[]
 }
@@ -74,6 +75,7 @@ export interface State {
     last_change: MoodChange | null
     history: MoodChange[]
   }
+  reaction: { emotion: Emotion; expires_at: string } | null
   preferences: Record<Topic | 'initiative' | 'brevity', number>
   topics: Record<Topic, string>
   preference_history: PreferenceChange[]
@@ -83,8 +85,8 @@ export interface State {
   providers: { id: Provider; name: string; model: string; configured: boolean }[]
   provider: Provider
   voice_enabled: boolean
+  voice_tts: { provider: 'voicestudio' | 'supertonic'; model: string }
 }
-export interface News { articles: Article[]; stale: boolean }
 
 async function check(response: Response) {
   if (response.ok) return response
@@ -103,7 +105,6 @@ async function json<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: unkn
 
 export const api = {
   state: () => json<State>('/api/state'),
-  news: () => json<News>('/api/news'),
   send: (body: TurnInput) => json<State>('/api/turns', 'POST', body),
   preferences: (action: StyleAction, topic?: Topic) => json<State>('/api/preferences', 'POST', { action, topic }),
   provider: (provider: Provider) => json<State>('/api/provider', 'POST', { provider }),
@@ -114,8 +115,8 @@ export const api = {
     const result: { text: string } = await response.json()
     return result.text
   },
-  speech: async (turn: Turn, index: number, signal: AbortSignal) => {
-    const response = await check(await fetch(`/api/turns/${turn.id}/speech/${index}`, { signal }))
+  speech: async (turn: Turn, signal: AbortSignal) => {
+    const response = await check(await fetch(`/api/turns/${turn.id}/speech/all`, { signal }))
     return response.arrayBuffer()
   },
 }

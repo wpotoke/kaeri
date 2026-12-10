@@ -3,10 +3,10 @@ services:
     build: .
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg://kaeri:kaeri-local@db:5432/kaeri
+      DATABASE_URL: postgresql+psycopg://kaeri:${POSTGRES_PASSWORD:-kaeri-local}@db:5432/kaeri
       VOICE_MODEL_DIR: /app/.models
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${KAERI_HTTP_PORT:-8080}:8080"
     volumes:
       - models:/app/.models
     depends_on:
@@ -16,7 +16,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: kaeri
-      POSTGRES_PASSWORD: kaeri-local
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kaeri-local}
       POSTGRES_DB: kaeri
     volumes:
       - postgres:/var/lib/postgresql/data

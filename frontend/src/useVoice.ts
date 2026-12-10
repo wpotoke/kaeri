@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, errorText, type Emotion, type Turn } from './api'
+import { api, errorText, type Turn } from './api'
 
 export type VoicePhase =
   | 'idle' | 'connecting' | 'listening' | 'transcribing' | 'thinking' | 'synthesizing' | 'speaking' | 'error'
+
+const END_OF_PHRASE_MS = 650
 
 interface Run {
   controller: AbortController
@@ -62,7 +64,7 @@ function recordUtterance(run: Run, input: AnalyserNode, onLevel: (level: number)
       } else {
         strongFrames = 0
       }
-      if (spoke && at - latest > 900 && at - started > 600) stop()
+      if (spoke && at - latest > END_OF_PHRASE_MS && at - started > 600) stop()
       else frame = window.requestAnimationFrame(tick)
     }
     recorder.start()
@@ -86,12 +88,16 @@ async function playAudio(run: Run, bytes: ArrayBuffer, onLevel: (level: number) 
   const values = new Float32Array(analyser.fftSize)
   let frame = 0
   let painted = 0
+  let envelope = 0
   await new Promise<void>((resolve) => {
     const stop = () => sound.stop()
     const tick = (at: number) => {
       if (at - painted > 45) {
         painted = at
-        onLevel(meter(analyser, values))
+        const level = meter(analyser, values)
+        const smoothing = level > envelope ? 0.48 : 0.26
+        envelope += (level - envelope) * smoothing
+        onLevel(envelope)
       }
       frame = window.requestAnimationFrame(tick)
     }
@@ -114,7 +120,6 @@ export function useVoice(send: (text: string) => Promise<Turn | undefined>) {
   const sendRef = useRef(send)
   sendRef.current = send
   const [phase, setPhase] = useState<VoicePhase>('idle')
-  const [emotion, setEmotion] = useState<Emotion>('calm')
   const [energy, setEnergy] = useState(0)
   const [transcript, setTranscript] = useState('')
   const [spoken, setSpoken] = useState('')
@@ -150,9 +155,7 @@ export function useVoice(send: (text: string) => Promise<Turn | undefined>) {
 
   function fail(error: unknown, run: Run | undefined) {
     if (run && active.current !== run) return
-    release()
-    setEnergy(0)
-    setPlayingId(null)
+    stop()
     setError(errorText(error))
     setPhase('error')
   }
@@ -161,23 +164,11 @@ export function useVoice(send: (text: string) => Promise<Turn | undefined>) {
     const signal = run.controller.signal
     setPhase('synthesizing')
     setPlayingId(turn.id)
-    let audio = api.speech(turn, 0, signal).then(
-      (bytes) => ({ bytes }), (error: unknown) => ({ error }),
-    )
-    for (const [index, segment] of turn.segments.entries()) {
-      const part = await audio
-      if (signal.aborted) return
-      if ('error' in part) throw part.error
-      if (index + 1 < turn.segments.length) {
-        audio = api.speech(turn, index + 1, signal).then(
-          (bytes) => ({ bytes }), (error: unknown) => ({ error }),
-        )
-      }
-      setPhase('speaking')
-      setEmotion(segment.emotion)
-      setSpoken(segment.text)
-      await playAudio(run, part.bytes, (level) => { if (active.current === run) setEnergy(level) })
-    }
+    setSpoken(turn.segments.map((part) => part.text).join(' '))
+    const audio = await api.speech(turn, signal)
+    if (signal.aborted) return
+    setPhase('speaking')
+    await playAudio(run, audio, (level) => { if (active.current === run) setEnergy(level) })
     if (active.current === run) setPlayingId(null)
   }
 
@@ -205,7 +196,6 @@ export function useVoice(send: (text: string) => Promise<Turn | undefined>) {
       const current = run
       while (!signal.aborted) {
         setPhase('listening')
-        setEmotion('calm')
         setSpoken('')
         stream.getAudioTracks().forEach((track) => { track.enabled = true })
         const blob = await recordUtterance(run, input, (level) => { if (active.current === current) setEnergy(level) })
@@ -239,6 +229,6 @@ export function useVoice(send: (text: string) => Promise<Turn | undefined>) {
     }
   }
 
-  return { phase, emotion, energy, transcript, spoken, error, playingId, startCall, play, stop,
+  return { phase, energy, transcript, spoken, error, playingId, startCall, play, stop,
     finishPhrase: () => active.current?.finishCapture?.() }
 }

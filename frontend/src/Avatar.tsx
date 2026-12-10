@@ -1,7 +1,13 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import type { CSSProperties } from 'react'
 import type { Emotion } from './api'
 
-const FRAMES = { calm: 0, concern: 1, warm: 2, joy: 3, thoughtful: 4, blink: 5 }
+const FRAMES: Record<Emotion, number> = { calm: 0, concern: 1, warm: 2, joy: 3, thoughtful: 4, upset: 5 }
+const EXPRESSIONS = ['concern', 'warm', 'joy', 'thoughtful', 'upset'] as const
+
+export const EMOTION_LABELS: Record<Emotion, string> = {
+  calm: 'Спокойна', concern: 'Сочувствует', warm: 'Говорит тепло', joy: 'Радуется',
+  thoughtful: 'Задумалась', upset: 'Расстроена',
+}
 
 function framePosition(frame: number) {
   return `${(frame % 3) * 50}% ${frame < 3 ? 0 : 100}%`
@@ -15,31 +21,25 @@ interface Props {
 }
 
 export function Avatar({ emotion = 'calm', animated = false, energy = 0, className = '' }: Props) {
-  const [blink, setBlink] = useState(false)
-  useEffect(() => {
-    if (!animated || emotion !== 'calm' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    let reopen = 0
-    const timer = window.setInterval(() => {
-      setBlink(true)
-      reopen = window.setTimeout(() => setBlink(false), 135)
-    }, 5300)
-    return () => {
-      window.clearTimeout(reopen)
-      window.clearInterval(timer)
-    }
-  }, [animated, emotion])
-  const shown = blink && emotion === 'calm' && energy < 0.02 ? 'blink' : emotion
-  const style = {
-    '--face': framePosition(FRAMES[shown]),
-    '--mouth-face': framePosition(FRAMES[emotion === 'joy' || emotion === 'warm' ? 'joy' : 'concern']),
-    '--mouth-alpha': Math.min(1, energy * 9),
-  } as CSSProperties
+  const portraitFrame = animated ? FRAMES.calm : FRAMES[emotion]
+  const speechFrame = emotion === 'warm' ? FRAMES.joy : FRAMES.concern
+  const mouthOpacity = emotion === 'joy' ? 0 : Math.min(0.7, Math.max(0, energy - 0.025) * 6)
   return <div
-    className={`avatar ${animated ? 'avatar-animated' : ''} ${className}`}
-    style={style}
+    className={`avatar ${className}`}
+    data-emotion={emotion}
     aria-hidden="true"
   >
-    <div className="avatar-sheet" />
-    {animated && <div className="avatar-mouth" />}
+    <div className="avatar-sheet" style={{ backgroundPosition: framePosition(portraitFrame) }} />
+    {animated && <>
+      {EXPRESSIONS.map((expression) => <div
+        key={expression} className="avatar-expression"
+        data-active={expression === emotion}
+        style={{ backgroundPosition: framePosition(FRAMES[expression]) }}
+      />)}
+      <div className="avatar-mouth" style={{
+        backgroundPosition: framePosition(speechFrame),
+        '--mouth-alpha': mouthOpacity,
+      } as CSSProperties} />
+    </>}
   </div>
 }

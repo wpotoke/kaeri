@@ -1,10 +1,12 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from time import perf_counter
+from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -32,14 +34,29 @@ def create_app(settings: Settings | None = None, provider_transport: httpx.Async
             async with engine.begin() as conn:
                 # The prototype starts with an empty database. Schema changes should use migrations.
                 await conn.run_sync(Base.metadata.create_all)
+            llm_mounts = None
+            if settings.openrouter_proxy_url and provider_transport is None:
+                llm_mounts = {"https://openrouter.ai": httpx.AsyncHTTPTransport(
+                    proxy=str(settings.openrouter_proxy_url), trust_env=False,
+                )}
             async with (
-                httpx.AsyncClient(timeout=45, transport=provider_transport) as llm_client,
+                httpx.AsyncClient(timeout=45, transport=provider_transport, mounts=llm_mounts) as llm_client,
                 httpx.AsyncClient(transport=news_transport, follow_redirects=True) as news_client,
             ):
-                app.state.chat = ChatService(sessions, LanguageModels(llm_client, settings))
                 app.state.news = NewsService(news_client, sessions)
+                app.state.chat = ChatService(sessions, LanguageModels(llm_client, settings), app.state.news)
                 app.state.voice = Voice(settings)
-                yield
+                tasks = [asyncio.create_task(app.state.news.run())]
+                if settings.voice_enabled:
+                    tasks.append(asyncio.create_task(asyncio.to_thread(app.state.voice.warm_asr)))
+                try:
+                    yield
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    for task in tasks:
+                        with suppress(asyncio.CancelledError):
+                            await task
         finally:
             await engine.dispose()
 
@@ -76,8 +93,9 @@ def create_app(settings: Settings | None = None, provider_transport: httpx.Async
         return await request.app.state.chat.state(session_id)
 
     @app.post("/api/turns")
-    async def turn(body: TurnInput, request: Request, session_id: UUID = Depends(conversation)):
-        return await request.app.state.chat.send(session_id, body)
+    async def turn(body: TurnInput, request: Request, background: BackgroundTasks,
+                   session_id: UUID = Depends(conversation)):
+        return await request.app.state.chat.send(session_id, body, background)
 
     @app.post("/api/preferences")
     async def preferences(body: PreferenceInput, request: Request, session_id: UUID = Depends(conversation)):
@@ -92,7 +110,8 @@ def create_app(settings: Settings | None = None, provider_transport: httpx.Async
         return await request.app.state.news.latest()
 
     @app.post("/api/voice/transcribe")
-    async def transcribe(request: Request, audio: UploadFile = File(...), session_id: UUID = Depends(conversation)):
+    async def transcribe(request: Request, response: Response, audio: UploadFile = File(...),
+                         session_id: UUID = Depends(conversation)):
         if not settings.voice_enabled:
             raise HTTPException(503, "Звонки отключены в настройках сервера.")
         content = await audio.read(AUDIO_LIMIT + 1)
@@ -100,24 +119,34 @@ def create_app(settings: Settings | None = None, provider_transport: httpx.Async
         if not content or len(content) > AUDIO_LIMIT:
             raise HTTPException(400, "Пустая или слишком длинная аудиозапись.")
         try:
-            return {"text": await asyncio.to_thread(request.app.state.voice.transcribe, content)}
+            started = perf_counter()
+            result = await asyncio.to_thread(request.app.state.voice.transcribe, content)
+            response.headers["Server-Timing"] = f"asr;dur={(perf_counter() - started) * 1000:.0f}"
+            return {"text": result}
         except SpeechError as exc:
             raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/turns/{turn_id}/speech/{part_index}")
-    async def speech(turn_id: UUID, part_index: int, request: Request, session_id: UUID = Depends(conversation)):
+    async def speech(turn_id: UUID, part_index: int | Literal["all"], request: Request,
+                     session_id: UUID = Depends(conversation)):
         if not settings.voice_enabled:
             raise HTTPException(503, "Озвучка отключена в настройках сервера.")
         async with sessions() as db:
             item = await db.get(Turn, (session_id, turn_id))
-            if item is None or item.status != "complete" or not 0 <= part_index < len(item.segments or []):
+            if item is None or item.status != "complete" or not item.segments:
                 raise HTTPException(404, "Реплика для озвучки не найдена.")
-            part = item.segments[part_index]
+            if part_index == "all":
+                text_to_read = " ".join(part["text"] for part in item.segments)
+                emotion = item.segments[0]["emotion"]
+            else:
+                if not 0 <= part_index < len(item.segments):
+                    raise HTTPException(404, "Реплика для озвучки не найдена.")
+                text_to_read, emotion = item.segments[part_index]["text"], item.segments[part_index]["emotion"]
         try:
-            audio = await asyncio.to_thread(request.app.state.voice.speak, part["text"], part["emotion"])
+            audio = await asyncio.to_thread(request.app.state.voice.speak, text_to_read, emotion)
         except SpeechError as exc:
             raise HTTPException(503, str(exc)) from exc
-        return Response(audio, media_type="audio/wav")
+        return Response(audio, media_type="audio/wav", headers={"X-Kaeri-Voice-Backend": settings.voice_tts_provider})
 
     ui_dir = ui_dir or ROOT / "frontend" / "dist"
     if ui_dir.is_dir():

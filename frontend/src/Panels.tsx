@@ -1,27 +1,24 @@
-import { useEffect, useState } from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AudioLines, BookOpen, Check, ChevronRight,
-  ExternalLink, GraduationCap, History, MapPin, Minus, Newspaper, Plus, RotateCcw, Sparkles,
+  ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight,
+  GraduationCap, History, MapPin, Minus, Plus, RotateCcw, Sparkles,
 } from 'lucide-react'
-import { Avatar } from './Avatar'
+import { Avatar, EMOTION_LABELS } from './Avatar'
 import {
-  api, clock, day, errorText,
-  type Article, type Emotion, type News, type Provider, type State, type StyleAction, type Topic,
+  clock, day, type Emotion, type Provider, type State, type StyleAction, type Topic,
 } from './api'
 
-export function CharacterRail({ state, emotion, energy, onDiary, onNews }: {
+export function CharacterRail({ state, emotion, energy, onDiary }: {
   state: State | null
   emotion: Emotion
   energy: number
   onDiary: () => void
-  onNews: () => void
 }) {
   const episode = state?.episodes.at(-1)
   return <aside className="character-rail" aria-label="О Кэри">
     <figure className="portrait-card">
       <div className="portrait-art">
         <Avatar emotion={emotion} energy={energy} animated />
-        <div className="portrait-status"><span className="status-dot" />{state?.mood.label ?? 'Спокойна'}</div>
+        <div className="portrait-status"><span className="status-dot" />{EMOTION_LABELS[emotion]}</div>
       </div>
       <figcaption className="portrait-caption">
         <div className="portrait-title"><h2>Кэри</h2><span>21 год</span></div>
@@ -31,7 +28,7 @@ export function CharacterRail({ state, emotion, energy, onDiary, onNews }: {
     </figure>
 
     {state?.mood.last_change && <div className="mood-note">
-      <Sparkles size={16} /><p>{state.mood.last_change.reason}</p>
+      <Sparkles size={16} /><p><strong>Настроение · {state.mood.label}</strong><br />{state.mood.last_change.reason}</p>
     </div>}
 
     {episode && <button className="rail-link" onClick={onDiary}>
@@ -39,11 +36,6 @@ export function CharacterRail({ state, emotion, energy, onDiary, onNews }: {
       <span><small>Из жизни Кэри</small><strong>{episode.title}</strong></span>
       <ChevronRight className="rail-arrow" size={17} />
     </button>}
-    <button className="rail-link" onClick={onNews}>
-      <span className="rail-icon news-color"><Newspaper size={19} /></span>
-      <span><small>Реальные события</small><strong>Новости Москвы</strong></span>
-      <ChevronRight className="rail-arrow" size={17} />
-    </button>
   </aside>
 }
 
@@ -60,6 +52,11 @@ export function Diary({ state }: { state: State }) {
         <p>{character.bio}</p>
         <p className="muted">{character.traits}</p>
         <ul className="habits">{character.habits.map((habit) => <li key={habit}>{habit}</li>)}</ul>
+        {character.details && <dl className="bio-details">
+          {Object.entries(character.details).map(([label, fact]) => <div key={label}>
+            <dt>{label}</dt><dd>{fact}</dd>
+          </div>)}
+        </dl>}
       </div>
     </div>
     <h3 className="block-title">Друзья</h3>
@@ -84,52 +81,6 @@ export function Diary({ state }: { state: State }) {
         <time dateTime={change.at}>{clock(change.at)}</time>
       </li>)}</ul>
     </>}
-  </section>
-}
-
-export function NewsPanel({ discuss, goChat }: { discuss: (article: Article) => void; goChat: () => void }) {
-  const [news, setNews] = useState<News | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    setError('')
-    void api.news().then((items) => {
-      if (active) setNews(items)
-    }).catch((failure) => {
-      if (active) setError(errorText(failure))
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
-    return () => { active = false }
-  }, [attempt])
-
-  return <section className="tab-content" aria-labelledby="page-title">
-    <div className="tab-heading tab-heading-action">
-      <p>Лента официального городского портала.</p>
-      <button className="icon-button" disabled={loading} onClick={() => setAttempt((value) => value + 1)}
-        aria-label="Обновить ленту" title="Обновить ленту"><RotateCcw size={17} /></button>
-    </div>
-    {loading && <p className="inline-status" role="status">Загружаем новости…</p>}
-    {error && <p className="inline-error" role="alert">{error}</p>}
-    {news?.stale && <p className="inline-status">Лента временно недоступна. Ниже последние сохранённые новости.</p>}
-    {news && news.articles.length === 0 && <div className="empty-panel">
-      <p>Пока нет сохранённых новостей.</p>
-      <button className="button button-subtle" onClick={goChat}><ArrowLeft size={16} /> В переписку</button>
-    </div>}
-    <div className="news-list">{news?.articles.map((article) => <article key={article.id} className="news-item">
-      <div className="news-meta"><span><Newspaper size={14} /> {article.source}</span>
-        <time dateTime={article.published_at}>{day(article.published_at)}</time></div>
-      <h3>{article.title}</h3>
-      {article.description && <p>{article.description}</p>}
-      <div className="news-actions">
-        <button className="button button-subtle" onClick={() => discuss(article)}>Обсудить <ArrowRight size={15} /></button>
-        <a href={article.url} target="_blank" rel="noreferrer">Источник <ExternalLink size={14} /></a>
-      </div>
-    </article>)}</div>
   </section>
 }
 
@@ -204,7 +155,7 @@ export function Preferences({ state, busy, onPreference, onProvider }: Preferenc
 
     <h3 className="block-title" id="providers-title">Модель для диалога</h3>
     {!state.providers.some((provider) => provider.configured) &&
-      <p className="muted model-help">Добавь один API-ключ в .env и перезапусти сервер.</p>}
+      <p className="muted model-help">Добавь API-ключ или адрес локальной модели в .env и перезапусти сервер.</p>}
     <div className="settings-block provider-list" aria-labelledby="providers-title">
       {state.providers.map((provider) => <button
         key={provider.id} disabled={busy || !provider.configured}
@@ -213,9 +164,13 @@ export function Preferences({ state, busy, onPreference, onProvider }: Preferenc
       >
         <span><strong>{provider.name}</strong><small>{provider.model}</small></span>
         <span className="model-status">
-          {provider.configured ? (state.provider === provider.id ? 'Выбрана' : 'Подключить') : 'Нужен ключ'}
+          {provider.configured ? (state.provider === provider.id ? 'Выбрана' : 'Подключить')
+            : provider.id === 'local' ? 'Нужен адрес' : 'Нужен ключ'}
         </span>
       </button>)}
     </div>
+    {state.voice_enabled && state.voice_tts && <p className="muted model-help">
+      Озвучка · {state.voice_tts.provider === 'voicestudio' ? `VoiceStudio · ${state.voice_tts.model}` : state.voice_tts.model}
+    </p>}
   </section>
 }

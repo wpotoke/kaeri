@@ -1,5 +1,6 @@
 .env
-.env.local
+.env.*
+!.env.example
 __pycache__/
 .pytest_cache/
 .venv/
@@ -10,3 +11,5 @@ node_modules/
 dist/
 playwright-report/
 test-results/
+eval-results.json
+*.dump

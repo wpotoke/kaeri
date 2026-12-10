@@ -1,6 +1,6 @@
 # История работы с AI
 
-Фрагменты переписки по проекту приведены в порядке работы. Сохранены продуктовые решения, уточнения и ответы, повлиявшие на реализацию. Исходный чат также содержал сообщения по другим задачам и служебные данные локальной среды. В эту выборку они не входят.
+Здесь опубликована отредактированная выборка одного чата в хронологическом порядке. В неё вошли запросы, ответы и краткие записи о проверках, которые повлияли на проект. При подготовке выборки удалены ключи, пароли, личные данные, сообщения по другим задачам и служебный вывод инструментов.
 
 ## Выбор задания
 
@@ -122,6 +122,56 @@
 
 > OpenRouter ответил за 3,01 секунды, стоимость запроса — $0. Кэри вернула две фразы с метками эмоций, и ответ сохранился. Запускаю Кэри с OpenRouter на `localhost:8080`.
 
+## Озвучка и движения портрета
+
+**Пользователь**
+
+> почему озвучка такая плохая ты точно утилиту используешь из репо которую я кинул ?
+>
+> картинка дрожит и когда думает анимация тоже дрожит
+
+**Codex**
+
+> Сейчас голос Кэри синтезирует Supertonic 3. Подключу VoiceStudio из твоего репозитория и проверю русскую озвучку на живой фразе. Заодно разберусь, что вызывает дрожание портрета и индикатора ожидания.
+
+Добавил обращение FastAPI к VoiceStudio и показ источника озвучки в настройках. Портрет больше не масштабируется. Мимика меняется отдельными областями атласа, точки ожидания меняют яркость, а строка расшифровки в звонке занимает фиксированную высоту. В браузере проверил, что портрет не смещается при ожидании в чате с масштабом 80% и при переходе от прослушивания к ожиданию ответа в звонке шириной 390 пикселей.
+
+**Пользователь**
+
+> закинь ка лучше все на мой сервер
+
+Адрес сервера и данные доступа убраны из сохранённой переписки.
+
+**Codex**
+
+Развернул отдельный проект Docker Compose с FastAPI, React и PostgreSQL. OpenRouter с сервера вернул `403 Access denied by security policy` даже для каталога моделей. Для серверного запуска подключил Qwen3.5‑0.8B через llama.cpp. Проверил в браузере ответ модели и сохранение переписки после перезагрузки. В проверке звонка браузер подал тестовую аудиозапись на распознавание, Кэри ответила, озвучка дошла до воспроизведения, а расшифровка сохранилась в PostgreSQL.
+
+VoiceStudio 0.6.0 локально выдал WAV с русской фразой через MOSS‑TTS‑Nano. После загрузки модели синтез занял 32 секунды. В серверном запуске используется Supertonic 3. Для OmniVoice GGUF VoiceStudio запрашивает подтверждение условий весов.
+
+**Пользователь**
+
+> если хватает тогда ничего не удаляй
+
+**Codex**
+
+Проверил состояние диска перед развёртыванием и после. Журналы, образы, бэкапы и данные существующих проектов сохранились.
+
+## OmniVoice GGUF и проверка звонка
+
+**Пользователь**
+
+> давай тогда поставь OmniVoice GGUF на сервер, условия подтверждаю. проверь как звучит голос и сколько ждать озвучку в звонке
+>
+> ну и локально мне тоже поставь запусти я проверю
+
+**Codex**
+
+В обеих установках VoiceStudio записал согласие на условия весов, выбрал OmniVoice GGUF Q4_K_M и получил русскую озвучку. Локальная копия использует Radeon через Vulkan. Для серверного CPU выбрал восемь шагов синтеза и короткую первую часть ответа. Упакованный Linux-бинарник требует glibc 2.43. Для него пересобрал отдельный контейнер VoiceStudio на Ubuntu 26.04.
+
+OpenAI вернул `429 credit_balance_exhausted`. Сервер подключил к OpenRouter через уже существующий исходящий туннель. Прокси используется только для API OpenRouter. В обеих копиях отвечает Muse Ember 1.1.
+
+В контрольном звонке от остановки записи до первого звука на ПК прошло 45,07 секунды, на сервере 55,12 секунды. Первый аудиофайл синтезировался и загрузился за 34,75 и 47,62 секунды соответственно. Замеры сделаны в браузере с тестовой голосовой записью и живыми ответами OpenRouter. Переписка сохранилась после звонка.
+
 ## Портрет
 
 Промпт для встроенного ImageGen. [Файл в проекте](../frontend/public/kaeri.png)
@@ -129,3 +179,59 @@
 > Production raster sprite atlas for a Russian-language chat app. Make one landscape 3:2 image divided into exactly three equal columns and two equal rows, six edge-to-edge square cells with no separators, border, letters, graphics or labels. Each cell has the SAME fixed camera, lighting, clothing, identical pose and identical background. The same ORIGINAL fictional adult young woman, age 21, a Moscow student recording a sound map, appears waist up centered in each square. She has a short chin-length deep brown bob with a lightly swept fringe, dark brown eyes, expressive neatly inked eyebrows, a single yellow hairpin, a muted ultramarine blue zip jacket over an off-white crewneck, and ochre over-ear headphones resting around her neck. Flattering friendly animated editorial illustration, elegant crisp ink outlines, rich but balanced color blocks, subtle printed-paper texture on the character only, warm expressive face shape, grown-up contemporary 2D animation. Background is perfectly solid identical light lavender (#dcd7f1) throughout the whole sheet. Frame her comfortably, crown 12% of the way down each square, eyes around 37%, shoulders and chest below, framing identical pixel-for-pixel except eyes, brows and mouth. Overall image looks like an animation facial-expression turnaround atlas for the same person in the same position.
 >
 > Order reading left to right. Top left: neutral listening expression, relaxed brows, lips gently closed. Top center: empathy and concern, inner brows slightly raised, lips softly parted, eyes toward viewer. Top right: warm reassuring genuine small smile, kind eyes. Bottom left: genuine joy, bright eyes, a medium open smile. Bottom center: thoughtful, gaze slightly to the side, lips pressed very gently. Bottom right: blinking, both eyes closed, exactly the neutral pose. Variation only in facial details, no pose or body shift. The other cells must closely match the exact same portrait registration of the first frame. No captions, UI, logos, decorations, shadows outside the portrait or watermarks.
+
+## Эмоции, новости и повторная проверка
+
+**Пользователь**
+
+> между фразами не надо делать паузы просто оставляй в первоначальной эмоции минут 3 потом уже меняй на спокойную
+>
+> ui раздел новости москвы убери и сделай так чтобы она просто когда ее спрашивали про какие то новости упоминала свежие и сделай там допустим чтобы новости не повторялись и чтобы обновлялись два раза в сутки
+>
+> ответы от настроения как то не очень зависят этого не видно
+>
+> прям проверь там промпты и протестируй на бесплатной модели проведи eval тесты прям
+>
+> она должна в скользь расказывать про себя во время разговора и развивать уже после эту тему
+
+**Codex**
+
+Привязал выражение к первому эмоциональному отклику и времени завершения сохранённого ответа. Перевёл озвучку на один аудиофайл для всей реплики. Добавил отдельную реакцию на прямую грубость и постепенное восстановление после извинения. Сравнил тон на одном и том же бытовом вопросе до и после грубости. Личные события остаются в дневнике и становятся контекстом разговора по теме. Новостной источник показывается в ответе, подбор учитывает уже показанные публикации. [Результаты живой проверки](dialogue-eval.md)
+
+Замер показал, что основное ожидание в звонке приходилось на синтез речи. После проверки двух настроек включил восемь шагов OmniVoice GGUF в локальном окружении. Живой звонок подтвердил, что браузер получает один WAV и возвращается к прослушиванию с той же мимикой.
+
+### Выражение расстройства
+
+Встроенный ImageGen получил исходный атлас и следующий промпт. [Используемый атлас](../frontend/public/kaeri-expressions.png)
+
+> Edit the supplied character sprite sheet for a 2D portrait animation. Return a 1536 by 1024 landscape sprite sheet with exactly the same 3 by 2 grid. Inside the sixth cell (bottom-right) ONLY, make the character visibly but quietly hurt and upset: keep her head completely still in the exact original frontal position, draw the pupils lowered in a downcast gaze with half-lowered upper eyelids, raise and pinch the inner ends of her eyebrows, and give her a small closed downturned mouth. It is the expression of hearing a hurtful comment, not crying or fearful. Keep the nose, facial proportions, character identity, freckled skin, brown bob, hairclip, headphones, jacket, lavender background, ink line quality, framing, and color of the original exactly. Preserve the other five cells. Cell boundaries must remain flush without borders or labels. The only edited details should be the eyes, eyebrows and lips of the last cell, for alignment with the base portrait.
+
+## Разговорный стиль и пауза
+
+**Пользователь**
+
+> сделай ее более человечной и разнооборазной
+>
+> плюсом почему не кидаешь контекст про новости ей а только название
+>
+> и остальное все учти по тз и проверь еще раз
+
+**Codex**
+
+Воспроизвёл повторяющуюся благодарность на бесплатной модели. Добавил в промпт учёт предыдущих формулировок и один ограниченный повтор генерации для однотипного ответа на комплимент. У Кэри появился набор известных ей фактов о себе, а у друзей — конкретные новости из последовательных эпизодов. Смена темы в бытовом разговоре о насилии оставляет возможность бережно ответить на просьбу о поддержке. В новостном ходе модель теперь получает текст страницы mos.ru, когда он доступен. Для текстового сообщения при минимальном настроении сервер сохраняет ход и публикует ответ через 15 секунд. [Проверка поведения](dialogue-eval.md)
+
+## Восстановление настроения
+
+**Пользователь**
+
+> давай еще чтоб она сама потихоньку отходила если ей какое то время не писать, а от извинений быстрее. а то на 15 она так и будет на каждое сообщение по 15 секунд ждать
+>
+> только не быстро
+
+**Codex**
+
+> В тишине она восстанавливается на 3 пункта каждые 15 минут. На 15 через четверть часа настроение станет 18. Кэри ещё расстроена, но отвечает в обычном темпе. До спокойного настроения с 15 уйдёт около трёх часов без новых событий.
+>
+> После извинения она отходит быстрее. Первое принятое извинение поднимает настроение с 15 до 27. Повторный эффект возможен через 15 минут.
+
+Проверка использовала PostgreSQL и управляемое время. Она показала сохранение восстановления после повторного открытия беседы и снятие задержки следующего текстового ответа. Извинение также проверено в живом диалоге через OpenRouter. [Результаты](dialogue-eval.md)
